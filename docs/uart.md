@@ -8,7 +8,7 @@ For [boot messages on HDMI](runtime.md#verbose-startup-on-hdmi), keep `quiet` an
 
 1. [Mount BOOT](runtime.md#maintaining-the-boot-volume) on the Pi or, if it won’t start, on another Mac.
 2. Edit `cmdline.txt` on one line. **Keep `root=PARTUUID=…` unchanged.** For early [firmware logs](https://www.raspberrypi.com/documentation/computers/config_txt.html#uart_2ndstage), set `uart_2ndstage=1` in `config.txt`.
-3. Use the dedicated UART10 debug connector. If it’s inaccessible, [select the 40-pin header](#use-the-40-pin-header) in `config.txt` before unmounting.
+3. Use the dedicated UART10 debug connector. If it’s inaccessible, [select the 40-pin header](#use-the-40-pin-header) in `config.txt` before unmounting. On a Pi 4B the header PL011 is UART0: GPIO14/15, with `enable_uart=1` in the `[pi4]` section.
 4. **Unmount BOOT.** With the Pi off, reconnect the drive if needed and attach a [USB serial probe](https://www.raspberrypi.com/documentation/microcontrollers/debug-probe.html).
 5. On the receiving computer, set the serial terminal to **115200 baud, 8N1, no flow control**. Start recording before powering on the Pi.
 

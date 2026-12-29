@@ -31,13 +31,15 @@ Board discovery requires `pectin_pi5=1` in the `arguments` field of `reference.j
 
 ### Device trees
 
-Every build uses all five device trees and both overlays. For a manual build, place them in `firmware/` under `PECTIN_INPUTS`, with the overlays in `firmware/overlays/`.
+Every build uses the Pi 5 family device trees, both overlays, and the Pi 4B tree plus `start4.elf` and `fixup4.dat`. For a manual build, place them in `firmware/` under `PECTIN_INPUTS`, with the overlays in `firmware/overlays/`.
 
 - `bcm2712-rpi-5-b.dtb`
 - `bcm2712d0-rpi-5-b.dtb`
 - `bcm2712-rpi-500.dtb`
 - `bcm2712-rpi-cm5-cm5io.dtb`
 - `bcm2712-rpi-cm5l-cm5io.dtb`
+- `bcm2711-rpi-4-b.dtb`
+- `start4.elf` and `fixup4.dat` for Pi 4B
 - [`overlays/bcm2712d0.dtbo`](https://github.com/raspberrypi/firmware/blob/65b6a5a78b5b8e9e9f1832ade0bb8749bca72c98/boot/overlays/bcm2712d0.dtbo)
 - [`overlays/dwc2.dtbo`](https://github.com/raspberrypi/firmware/blob/65b6a5a78b5b8e9e9f1832ade0bb8749bca72c98/boot/overlays/dwc2.dtbo) for the [USB-C port](usb-c.md)
 
@@ -260,13 +262,13 @@ Pectin’s drivers take the place of Xsan in the kernel ([build.py](../kernel/in
 
 macOS loads no kernel extensions here, so a driver for external PCIe hardware would need its own pectin build. An empty add-on slot avoids that. An installer fills the slot in an installed `kernel_2712.img`, and can empty it again. [addon_slot.h](../kernel/runtime/addon_slot.h) defines the interface.
 
-- **Driver slot.** 64 KiB next to Pectin’s own drivers. When an installer has set its entry point, pectin calls it once after PCIe starts and before the display does. As built, nothing runs.
+- **Driver slot.** 48 KiB next to Pectin’s own drivers. One page in front of it holds the Cortex-A72 LSE emulator. When an installer has set its entry point, pectin calls it once after PCIe starts and before the display does. As built, nothing runs.
 - **Trust cache entries.** 32 spare entries match no program. An installer swaps them for the hashes of its own programs. AMFI enforcement stays as it is. Writing to BOOT already requires administrator rights and already decides what the kernel trusts, so this grants nothing new.
 - **Desktop.** WindowServer’s Metal driver asks `/Library/GPUBundles/AddonDesktop.bundle` for a device first, if that bundle is installed.
 - **Apps.** Other programs’ Metal driver asks the same bundle if `/Library/GPUBundles/addon-apps` exists. The add-on keeps that list of the programs it draws, and declines for all others, which then use the Pi’s GPU.
 - **Display sharing.** An add-on can read the primary output’s picture and cursor, for example to show the desktop on another card. It can also draw into the hidden one of the two screen buffers and flip to it. Only one client can flip at a time, WindowServer or an add-on, and it keeps the buffers until it releases them. An add-on never waits. While an add-on reads the primary output, macOS keeps drawing it without a monitor, at 1920 × 1080 when none was plugged in at startup. An add-on can also pass on the EDID of the monitor on its card, and the desktop then takes that size. A monitor plugged in later takes over. The desktop goes away about 30 seconds after the add-on stops reading.
 
-Loading a driver from a separate file on BOOT was the alternative. It needs memory, mappings and a loader before the root volume is available. The slot limits an add-on to 64 KiB. A new `kernel_2712.img` has an empty slot, so install the add-on again after each update.
+Loading a driver from a separate file on BOOT was the alternative. It needs memory, mappings and a loader before the root volume is available. The slot limits an add-on to 48 KiB. A new `kernel_2712.img` has an empty slot, so install the add-on again after each update.
 
 ## Common build problems
 

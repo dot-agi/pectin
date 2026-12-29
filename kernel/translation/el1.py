@@ -14,6 +14,9 @@ SRC = Path(__file__).resolve().parent
 VIRT_BASE = 0xFFFFFE0007004000
 SHIM_VA = 0xFFFFFE0009AE4000
 SHIM_REGION = 0x4000  # 16 KiB in Apple's Xsan code, see interfaces/build.py
+# Cortex-A72 LSE emulation does not fit in the shim. One page follows it, and the add-on slot shrinks by that page.
+LSE_VA = SHIM_VA + SHIM_REGION
+LSE_REGION = 0x4000
 HOOK_VA = 0xFFFFFE000A0A450C  # sleh_synchronous, ESR_EC == 0 callout (10 instruction slots)
 RET_OK_VA = 0xFFFFFE000A0A4C7C
 FALL_VA = 0xFFFFFE000A0A4534
@@ -98,6 +101,7 @@ class Platform:
     dispatch: bytes
     symbols: dict[str, int]
     sites: tuple[InterruptSite, ...]
+    lse: bytes = b""
 
     @property
     def cache_start(self):
@@ -107,6 +111,9 @@ class Platform:
         start = off(SHIM_VA)
         if image[start:start + len(self.body)] != self.body:
             raise ValueError("The driver build changed the linked platform")
+        lse_at = off(LSE_VA)
+        if self.lse and image[lse_at:lse_at + len(self.lse)] != self.lse:
+            raise ValueError("The driver build changed the LSE emulator")
         if image[off(HOOK_VA):off(FALL_VA)] != self.dispatch:
             raise ValueError("The driver build changed exception dispatch")
         if image[off(SHARED_ENTRIES):off(SHARED_ENTRIES) + 48] != self.recover_entries():
@@ -133,6 +140,11 @@ class Platform:
         if not self.body or len(self.body) % 64 or room < 0 or start + SHIM_REGION > len(image):
             raise ValueError("Invalid EL1 support extent")
         image[start:start+SHIM_REGION] = self.body + struct.pack("<I", 0xd503201f) * (room // 4)
+        if self.lse:
+            if len(self.lse) > LSE_REGION:
+                raise ValueError("LSE emulator exceeds its page")
+            lse_at = off(LSE_VA)
+            image[lse_at:lse_at + LSE_REGION] = self.lse + bytes(LSE_REGION - len(self.lse))
         for address, instruction in self.routes():
             wr32(image, address, instruction)
         image[off(HOOK_VA):off(FALL_VA)] = self.dispatch
@@ -149,6 +161,7 @@ def recover_entries(*ranges):
 def link(work: Path, sites: tuple[InterruptSite, ...]) -> Platform:
     """Let the target linker own code layout, interrupt continuations and padding."""
     definitions = dict(platform_base=SHIM_VA, platform_size=SHIM_REGION,
+                       lse_base=LSE_VA, lse_size=LSE_REGION,
                        fault_site=HOOK_VA, resume_user=RET_OK_VA, dispatch_fault=FALL_VA,
                        fiq_resume=FIQ.address + 4, fiq_done=0xfffffe000a7f7c88,
                        irq_dispatch=IRQ.address + 8, irq_done=0xfffffe000a0a7e64,
@@ -169,9 +182,11 @@ def link(work: Path, sites: tuple[InterruptSite, ...]) -> Platform:
     for name in ("el1_shim", "unaligned"):
         small.append(work / f"platform_{name}.o")
         subprocess.run([*compiler, "-Os", "-c", SRC / f"{name}.c", "-o", small[-1]], check=True)
+    lse = work / "platform_lse.o"
+    subprocess.run([*compiler, "-c", SRC / "lse.S", "-o", lse], check=True)
     subprocess.run([*compiler, "-O2", "-static", "-no-pie", "-Wl,--build-id=none",
                     *[f"-Wl,--defsym={key}={value:#x}" for key, value in definitions.items()],
-                    "-T", SRC / "platform.ld", *small, SRC / "float_path.c",
+                    "-T", SRC / "platform.ld", *small, lse, SRC / "float_path.c",
                     SRC / "controller.c", SRC / "interrupts.S", SRC / "fast_path.S", SRC / "x86_float.S",
                     SRC / "complex_float.S", SRC / "unaligned.S",
                     "-o", program], check=True)
@@ -184,7 +199,10 @@ def link(work: Path, sites: tuple[InterruptSite, ...]) -> Platform:
     dispatch = program.with_suffix(".dispatch")
     subprocess.run(["aarch64-elf-objcopy", "-O", "binary", "-j", ".dispatch",
                     program, dispatch], check=True)
-    return Platform(binary.read_bytes(), dispatch.read_bytes(), symbols, sites)
+    lse_bin = program.with_suffix(".lse")
+    subprocess.run(["aarch64-elf-objcopy", "-O", "binary", "-j", ".lse",
+                    program, lse_bin], check=True)
+    return Platform(binary.read_bytes(), dispatch.read_bytes(), symbols, sites, lse_bin.read_bytes())
 
 
 def check_fresh(image, sites):

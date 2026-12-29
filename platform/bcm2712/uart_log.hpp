@@ -6,6 +6,13 @@
 namespace pectin::uartlog {
 inline constexpr uint64_t headerPA=0x1c00030000ULL;
 inline constexpr uint64_t debugPA=0x107d001000ULL;
+inline constexpr uint64_t pi4UartPA=0xfe201000ULL;
+
+inline bool pi4_uart() noexcept {
+    uint64_t midr = 0;
+    __asm__ volatile("mrs %0, midr_el1" : "=r"(midr));
+    return ((midr >> 4) & 0xfffu) == 0xd08u;
+}
 inline constexpr uint32_t kUartDr=0, kUartFr=0x18, kUartFrTxff=1u<<5;
 
 struct State {
@@ -28,8 +35,10 @@ inline void init() noexcept {
     if (kpi_OSMetaClassBase_metaCast(reg,"OSData") && kpi_OSData_getLength(data)==sizeof(range))
         mem_copy(range,kpi_OSData_getBytesNoCopy(data),sizeof(range));
     kpi_OSObject_release(reg);
-    const auto pa=range[0]+(1ULL<<36);
-    if ((pa==debugPA || pa==headerPA) && range[1]==4096 &&
+    // Pi 5 arm-io children sit in the 1<<36 window. Pi 4 Stage 1 rewrites ranges
+    // to identity, so the UART register is already the ARM physical address.
+    const auto pa=pi4_uart() ? range[0] : range[0]+(1ULL<<36);
+    if ((pa==debugPA || pa==headerPA || pa==pi4UartPA) && range[1]==4096 &&
         g_uart.port.map(pa,0x100) && (g_uart.port.rd32(0x30)&0x101)==0x101)
         g_uart.physical=pa;
 }

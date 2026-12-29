@@ -163,7 +163,7 @@ def main():
     el2_src = Path(os.environ.get("PECTIN_EL2_SRC_DIR", str(SRC)))
     ld_script = el2_src / "resident.ld"
     subprocess.run([
-        "aarch64-elf-gcc", "-ffreestanding", "-nostdlib", "-Os", "-Wall", "-Wextra", "-Werror", "-mcpu=cortex-a76",
+        "aarch64-elf-gcc", "-ffreestanding", "-nostdlib", "-Os", "-Wall", "-Wextra", "-Werror", "-mcpu=cortex-a72",
         "-DTARGET_PI5", "-Wl,-T," + str(ld_script),
         f"-Wl,--defsym=resident_base={EL2_PA},--defsym=resident_bytes={EL2_BYTES}",
         str(el2_src / "cpu.S"), str(el2_src / "el2.c"),
@@ -632,6 +632,14 @@ def main():
         dt.put("/device-tree/chosen", "pi5-wifi-firmware", wifi_descriptor)
     dt_blob, dt_offs = dt.serialize_indexed()
     uart_reg, uart_len = dt_offs["/device-tree/arm-io/uart0/reg"]
+    pi4_dt = {name: dt_offs[name] for name in (
+        "/device-tree/arm-io/ranges",
+        "/device-tree/arm-io/gic/reg",
+        "/device-tree/arm-io/pl031-rtc/reg",
+        "/device-tree/arm-io/mailbox/reg",
+        "/device-tree/arm-io/mmc0/reg",
+        "/device-tree/arm-io/mmc0/interrupts",
+    )}
     if uart_reg % 4 or uart_len != 16:
         raise ValueError("Invalid PL011 register layout")
     # A property's 32-byte name and its size precede the value.
@@ -878,6 +886,12 @@ id_mbox_query:
     mov     w19, #0
     ldr     x4, ={hex(MBOX_BUF_PA)}
     ldr     x5, ={hex(VC_MBOX_PA)}
+    mrs     x8, midr_el1
+    ubfx    w8, w8, #4, #12
+    cmp     w8, #0xd08
+    b.ne    20f
+    ldr     x5, =0xfe00b880
+20:
     adr     x6, mbox_id_req
     mov     x7, #0
 1:  ldr     w0, [x6, x7]
@@ -961,10 +975,15 @@ id_patch_dt:
     str     w28, [x0, #0]
     str     w3,  [x0, #4]
 
-    /* /chosen/chip-id = 0x00002712 (BCM2712) and /chosen/board-id = board_rev */
+    /* /chosen/chip-id = 0x2712 (BCM2712) or 0x2711 (BCM2711), and /chosen/board-id = board_rev */
     ldr     x1, ={hex(off_chip)}
     ldr     w2, =0x00002712
-    str     w2, [x9, x1]
+    mrs     x8, midr_el1
+    ubfx    w8, w8, #4, #12
+    cmp     w8, #0xd08
+    b.ne    21f
+    ldr     w2, =0x00002711
+21: str     w2, [x9, x1]
     cbz     w19, 1f
     ldr     x1, ={hex(off_board)}
     str     w19, [x9, x1]
@@ -997,6 +1016,12 @@ id_patch_dt:
     mov     w2, #0x50                 /* P */
     strb    w2, [x4, #0]
     mov     w2, #0x35                 /* 5 */
+    mrs     x8, midr_el1
+    ubfx    w8, w8, #4, #12
+    cmp     w8, #0xd08
+    b.ne    22f
+    mov     w2, #0x34                 /* 4 */
+22:
     strb    w2, [x4, #1]
     mov     x5, #2
     mov     x6, x13
@@ -1030,6 +1055,12 @@ id_patch_ret:
 trng_seed_dt:
     mov     x12, x30
     ldr     x9, =0x107d208000
+    mrs     x8, midr_el1
+    ubfx    w8, w8, #4, #12
+    cmp     w8, #0xd08
+    b.ne    23f
+    ldr     x9, =0xfe104000
+23:
     ldr     w0, [x9, #0x00]           /* RNG_CTRL */
     orr     w0, w0, #1                /* RNG_RBGEN enable */
     str     w0, [x9, #0x00]
@@ -1117,6 +1148,7 @@ _start:
 real_start:
     msr     daifset, #0xf
     mov     x19, x0
+    /* Cortex-A72 is the Pi 4B. The rest of Stage 1 reads this with a MIDR check. */
     adr     x1, console_stack_top
     mov     sp, x1
     ldr     x1, ={hex(EL2_PA)}
@@ -1127,12 +1159,23 @@ real_start:
     cmp     w0, #2
     b.ne    check_debug
     ldr     x20, ={hex(RP1_UART0_PA)}
+    mrs     x8, midr_el1
+    ubfx    w8, w8, #4, #12
+    cmp     w8, #0xd08
+    b.ne    check_transmitter
+    /* Pi 4B has no RP1. The header UART is PL011 UART0. */
+    ldr     x20, =0xfe201000
     b       check_transmitter
 check_debug:
     cmp     w0, #1
     b.ne    uart_banner
     /* TF-A has already configured UART10 at 115200. Keep its clock and FIFO. */
     ldr     x20, ={hex(BCM_UART10_PA)}
+    mrs     x8, midr_el1
+    ubfx    w8, w8, #4, #12
+    cmp     w8, #0xd08
+    b.ne    check_transmitter
+    ldr     x20, =0xfe201000
 check_transmitter:
     ldr     w2, [x20, #0x30]          /* PL011 UARTCR */
     tbz     w2, #0, uart_skip         /* UARTEN */
@@ -1141,7 +1184,12 @@ uart_skip:
     mov     x20, xzr
 uart_banner:
     adr     x0, msg_banner
-    bl      puts
+    mrs     x8, midr_el1
+    ubfx    w8, w8, #4, #12
+    cmp     w8, #0xd08
+    b.ne    24f
+    adr     x0, msg_banner_pi4
+24: bl      puts
 
     /* Query Pi 5 VideoCore Property Mailbox for the connected monitor's native
      * resolution (0x00040003 Get Physical Display WH, falling back to 1920x1080),
@@ -1154,6 +1202,12 @@ uart_banner:
     mov     w28, #0                   /* 0 = first attempt (native), 1 = 1080p fallback */
     ldr     x21, ={hex(MBOX_BUF_PA)}
     ldr     x24, ={hex(VC_MBOX_PA)}
+    mrs     x8, midr_el1
+    ubfx    w8, w8, #4, #12
+    cmp     w8, #0xd08
+    b.ne    1f
+    ldr     x24, =0xfe00b880
+1:
 
     /* Step 1: Pre-query native physical display width/height via tag 0x00040003 */
     adr     x9, mbox_wh_req
@@ -1330,6 +1384,118 @@ mbox_done:
 console_recorded:
 {id_patch_asm}
 {fdt_patch_asm}
+    /* Pi 4B: arm-io child addresses are ARM physical. GIC, timer, mailbox and
+     * EMMC2 do not sit in the BCM2712 0x10_0000_0000 window. */
+    mrs     x8, midr_el1
+    ubfx    w8, w8, #4, #12
+    cmp     w8, #0xd08
+    b.ne    pi4_dt_done
+    ldr     x9, ={hex(DT_PA)}
+    /* ranges: child 0 -> parent 0, length 4 GiB */
+    ldr     x1, ={hex(pi4_dt["/device-tree/arm-io/ranges"][0])}
+    add     x0, x9, x1
+    str     wzr, [x0]
+    str     wzr, [x0, #4]
+    str     wzr, [x0, #8]
+    str     wzr, [x0, #12]
+    str     wzr, [x0, #16]
+    mov     w2, #1
+    str     w2, [x0, #20]
+    /* GICD 0xff841000/0x1000, GICC 0xff842000/0x2000 */
+    ldr     x1, ={hex(pi4_dt["/device-tree/arm-io/gic/reg"][0])}
+    add     x0, x9, x1
+    ldr     w2, =0xff841000
+    str     w2, [x0]
+    str     wzr, [x0, #4]
+    mov     w2, #0x1000
+    str     w2, [x0, #8]
+    str     wzr, [x0, #12]
+    ldr     w2, =0xff842000
+    str     w2, [x0, #16]
+    str     wzr, [x0, #20]
+    mov     w2, #0x2000
+    str     w2, [x0, #24]
+    str     wzr, [x0, #28]
+    /* pl031 uses the BCM2711 system timer */
+    ldr     x1, ={hex(pi4_dt["/device-tree/arm-io/pl031-rtc/reg"][0])}
+    add     x0, x9, x1
+    ldr     w2, =0xfe003000
+    str     w2, [x0]
+    str     wzr, [x0, #4]
+    /* mailbox 0xfe00b880 */
+    ldr     x1, ={hex(pi4_dt["/device-tree/arm-io/mailbox/reg"][0])}
+    add     x0, x9, x1
+    ldr     w2, =0xfe00b880
+    str     w2, [x0]
+    str     wzr, [x0, #4]
+    /* microSD EMMC2 0xfe340000 */
+    ldr     x1, ={hex(pi4_dt["/device-tree/arm-io/mmc0/reg"][0])}
+    add     x0, x9, x1
+    ldr     w2, =0xfe340000
+    str     w2, [x0]
+    str     wzr, [x0, #4]
+    /* EMMC2 is GIC SPI 126 on BCM2711, not BCM2712 SPI 273 */
+    ldr     x1, ={hex(pi4_dt["/device-tree/arm-io/mmc0/interrupts"][0])}
+    add     x0, x9, x1
+    mov     w2, #126
+    str     w2, [x0]
+    mov     w2, #1
+    str     w2, [x0, #4]
+    adr     x0, msg_pi4_dt
+    bl      puts
+pi4_dt_done:
+    /* BCM2711 local prescaler: 54 MHz crystal to the 24 MHz Apple timebase.
+     * Measure against the 1 MHz system timer. Restore 1:1 if the rate misses. */
+    mrs     x8, midr_el1
+    ubfx    w8, w8, #4, #12
+    cmp     w8, #0xd08
+    b.ne    pi4_tb_done
+    ldr     x9, =0xff800008
+    ldr     w2, =0x38e38e39
+    str     w2, [x9]
+    dsb     sy
+    ldr     x10, =0xfe003004
+    mrs     x11, cntpct_el0
+    ldr     w12, [x10]
+    mov     x3, #0x100000
+pi4_tb_edge:
+    ldr     w13, [x10]
+    cmp     w13, w12
+    b.ne    pi4_tb_got
+    subs    x3, x3, #1
+    b.ne    pi4_tb_edge
+    b       pi4_tb_fail
+pi4_tb_got:
+    mrs     x14, cntpct_el0
+    mov     w17, #10000
+    add     w15, w13, w17
+    mov     x3, #0x100000
+pi4_tb_wait:
+    ldr     w12, [x10]
+    cmp     w12, w15
+    b.hs    pi4_tb_measured
+    subs    x3, x3, #1
+    b.ne    pi4_tb_wait
+    b       pi4_tb_fail
+pi4_tb_measured:
+    mrs     x16, cntpct_el0
+    sub     x16, x16, x14
+    ldr     x17, =240000
+    sub     x1, x17, #1200
+    add     x2, x17, #1200
+    cmp     x16, x1
+    b.lo    pi4_tb_fail
+    cmp     x16, x2
+    b.hi    pi4_tb_fail
+    ldr     x1, =24000000
+    msr     cntfrq_el0, x1
+    isb
+    b       pi4_tb_done
+pi4_tb_fail:
+    mov     w2, #0x80000000
+    str     w2, [x9]
+    dsb     sy
+pi4_tb_done:
 {tb_patch_asm}
 {layout.transfer("arguments", BA_PA, RD_PA)}
     /* Leave the command terminated unless this UART can transmit.
@@ -1511,6 +1677,7 @@ mbox_req:
     .word 0, 0
 
 msg_banner:  .asciz "\\r\\n[pectin:boot] BCM2712 startup\\r\\n"
+msg_banner_pi4: .asciz "\\r\\n[pectin:boot] BCM2711 startup\\r\\n"
 msg_copy_kc: .asciz "[pectin:boot] Loading macOS 27.2.1 (26B131) kernel ({len(kc_blob)} bytes) at {KC_PA:#x}\\r\\n"
 msg_copy_rd: .asciz "[pectin:boot] Loading restore disk ({rd_sz} bytes) at {RD_PA:#x}\\r\\n"
 msg_fb_ok:   .asciz "[pectin:boot] VideoCore HDMI framebuffer active\\r\\n"
@@ -1519,6 +1686,7 @@ msg_fdt_ok:  .asciz "[pectin:boot] Firmware device tree recorded for startup dri
 msg_tb_24:   .asciz "[pectin:boot] System counter 24 MHz (Apple timebase)\\r\\n"
 msg_tb_other: .asciz "[pectin:boot] System counter is not 24 MHz: DT follows CNTFRQ_EL0 (Swift sleeps need the 24 MHz armstub)\\r\\n"
 msg_panic_log: .asciz "[pectin:boot] Kept the panic log for macOS\\r\\n"
+msg_pi4_dt: .asciz "[pectin:boot] BCM2711 interrupt, timer and mailbox map applied\\r\\n"
 msg_fdt_none: .asciz "[pectin:boot] No firmware device tree in x0 (startup drive by rd= order)\\r\\n"
 msg_dram_2g:  .asciz "[pectin:boot] Dynamic DRAM: 2 GB configured from OTP board rev\\r\\n"
 msg_dram_4g:  .asciz "[pectin:boot] Dynamic DRAM: 4 GB configured from OTP board rev\\r\\n"

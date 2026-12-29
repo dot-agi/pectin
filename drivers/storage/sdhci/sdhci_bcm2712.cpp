@@ -12,6 +12,7 @@
  */
 
 #include "sdhci_bcm2712.hpp"
+#include "board.hpp"
 #include "transfer.hpp"
 #include "bus.hpp"
 #include "command.hpp"
@@ -34,7 +35,10 @@ namespace pectin::sdhci {
 
 namespace {
 
-inline constexpr uint64_t kSdhciPhys       = 0x1000fff000ULL;
+inline uint64_t sdhci_phys() noexcept {
+    // Pi 4B microSD is EMMC2. Pi 5 uses the BCM2712 SDHCI.
+    return pectin::board::bcm2711() ? 0xfe340000ULL : 0x1000fff000ULL;
+}
 inline constexpr uint64_t kGioAonPhys      = aon_gpio::kPhys;
 inline constexpr uint64_t kBlockSize = card::sector;
 inline constexpr size_t   kDmaBufBytes = card::dmaBytes;
@@ -267,6 +271,8 @@ void gio_set_sd_rails(bool vcc_on, bool io_1v8) noexcept {
 }
 
 void cfg_init_2712(uint32_t base_mhz) noexcept {
+    // EMMC2 on BCM2711 has no BCM2712 SDIO_CFG block at +0x400.
+    if (pectin::board::bcm2711()) return;
     /* Unlock BCM2712 Delay-Line PHY for clocks > 50 MHz (SDR50 / SDR104 200 MHz!) */
     uint32_t m50 = g_ctl.mmio.rd32(kCfgMax50MhzMode);
     m50 &= ~1u;
@@ -302,8 +308,10 @@ bool set_clock(uint32_t target_hz) noexcept {
     udelay(50u);
 
     /* Ensure BCM2712 SD pin timing is active before changing clock */
-    uint32_t psel = g_ctl.mmio.rd32(kCfgSdPinSel);
-    g_ctl.mmio.wr32(kCfgSdPinSel, (psel & ~3u) | 2u);
+    if (!pectin::board::bcm2711()) {
+        uint32_t psel = g_ctl.mmio.rd32(kCfgSdPinSel);
+        g_ctl.mmio.wr32(kCfgSdPinSel, (psel & ~3u) | 2u);
+    }
 
     if (target_hz == 0u) return true;
 
@@ -340,12 +348,15 @@ bool wait_inhibit(uint32_t mask, uint32_t timeout_ms) noexcept {
     }
 }
 
-constexpr unsigned kSdhciIntId = 305u;        /* BCM2712 mmc0 GIC SPI 273 */
+inline unsigned sdhci_int_id() noexcept {
+    // BCM2712 mmc0 is GIC SPI 273. BCM2711 EMMC2 is GIC SPI 126.
+    return pectin::board::bcm2711() ? 32u + 126u : 305u;
+}
 constexpr uint32_t kIntCdBits = (1u << 6) | (1u << 7); /* Card Insertion | Card Removal */
 
 int64_t sdhci_relay(bool enable) noexcept {
     register uint64_t x0 __asm__("x0") = 0x77770008ULL;
-    register uint64_t x1 __asm__("x1") = kSdhciIntId;
+    register uint64_t x1 __asm__("x1") = sdhci_int_id();
     register uint64_t x2 __asm__("x2") = enable ? 1u : 0u;
     __asm__ volatile("hvc #0" : "+r"(x0) : "r"(x1), "r"(x2) : "memory");
     return static_cast<int64_t>(x0);
@@ -422,7 +433,7 @@ void setup_sdhci_irq() noexcept {
     g_ctl.mmio.wr32(command::interrupt, kIntCdBits);
     g_ctl.mmio.wr32(kRegIntSigEn, g_ctl.cd_enabled ? kIntCdBits : 0u);
     g_ctl.irq_enabled = true;
-    klog("[pectin:sd] SDHCI interrupt enabled (GIC INTID=%u)\n", kSdhciIntId);
+    klog("[pectin:sd] SDHCI interrupt enabled (GIC INTID=%u)\n", sdhci_int_id());
 }
 
 /* Wait for NORMAL/ERROR_INT_STATUS matching `mask` (or error summary bit 15):
@@ -2402,16 +2413,23 @@ bool register_service() noexcept {
         klog("[pectin:sd] failed to allocate lock/DMA buffers\n");
         return false;
     }
-    if (!g_ctl.mmio.map(kSdhciPhys, 0x1000u)) {
+    const uint64_t sd_phys = sdhci_phys();
+    if (!g_ctl.mmio.map(sd_phys, 0x1000u)) {
         klog("[pectin:sd] failed to map SDHCI MMIO @ 0x%llx\n",
-             static_cast<unsigned long long>(kSdhciPhys));
+             static_cast<unsigned long long>(sd_phys));
         return false;
     }
-    if (!g_ctl.gio_aon.map(kGioAonPhys, 0x1000u)) {
+    if (pectin::board::bcm2711()) {
+        // BLOCKED: BCM2711 card-detect is GPIO, not gio_aon, and EMMC2 DMA may need
+        // the 0xc0000000 alias. Probe the slot without the Pi 5 always-on GPIO rails.
+        klog("[pectin:sd] BCM2711 EMMC2 at 0xfe340000; Pi 5 AON rails and UHS PHY skipped\n");
+    } else if (!g_ctl.gio_aon.map(kGioAonPhys, 0x1000u)) {
         klog("[pectin:sd] warning: failed to map gio_aon @ 0x%llx (1.8V UHS disabled)\n",
              static_cast<unsigned long long>(kGioAonPhys));
     }
-    if (!g_ctl.pinctrl_aon.map(kPinctrlAonPhys, 0x20u)) {
+    if (pectin::board::bcm2711()) {
+        // No BCM2712 always-on pin controller on Pi 4B.
+    } else if (!g_ctl.pinctrl_aon.map(kPinctrlAonPhys, 0x20u)) {
         klog("[pectin:sd] warning: failed to map pinctrl_aon @ 0x%llx (CD pull-up not applied)\n",
              static_cast<unsigned long long>(kPinctrlAonPhys));
     }

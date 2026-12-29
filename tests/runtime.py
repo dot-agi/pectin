@@ -12,7 +12,7 @@ project = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(project))
 sys.path.insert(0, str(project / "platform/device-tree"))
 from appledt import DeviceTree
-from kernel.image import BootArguments, DEVICE_TREES, verify_boot_files
+from kernel.image import BootArguments, DEVICE_TREES, PI4_FIRMWARE, verify_boot_files
 from graphics.metal.notices import verify_notices
 
 root = Path(os.environ["PECTIN_OUTPUT"])
@@ -30,6 +30,8 @@ if info["NSPrincipalClass"] != principal:
 if info["CFBundleExecutable"] != plugin or info["CFBundleIdentifier"] != identifier:
     raise SystemExit("Incorrect plug-in identity")
 image = (boot / "kernel_2712.img").read_bytes()
+if (boot / "kernel8.img").read_bytes() != image:
+    raise SystemExit("Pi 4B kernel8.img differs from kernel_2712.img")
 wordmark = (project / "platform/bcm2712/pectin.rle").read_bytes()
 if not wordmark or wordmark not in image[:0x6000]:
     raise SystemExit("Missing pectin boot wordmark")
@@ -104,7 +106,9 @@ for arch in arches:
     if not match or bytes.fromhex(match[1]) not in records:
         raise SystemExit(f"Kernel and {arch} driver differ")
 print(f"Verified {len(arches)} {plugin} slices in {len(records):,} signature records")
-files = [boot / name for name in ("config.txt", "kernel_2712.img", "armstub8-2712.bin", *DEVICE_TREES)]
+files = [boot / name for name in ("config.txt", "kernel_2712.img", "armstub8-2712.bin", *DEVICE_TREES, *PI4_FIRMWARE)]
+if (boot / "kernel8.img").read_bytes() != (boot / "kernel_2712.img").read_bytes():
+    raise SystemExit("kernel8.img must match kernel_2712.img")
 files += sorted(p for p in bundle.rglob("*") if p.is_file())
 files += sorted(p for p in (root / "Library/Apple/usr").rglob("*") if p.is_file() and not p.is_symlink())
 checksums = []

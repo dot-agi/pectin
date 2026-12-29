@@ -24,6 +24,7 @@ static void check_chip(uint32_t product_id, uint32_t expected) {
 }
 
 int main() {
+    check(0xc03111, "Raspberry Pi 4 Model B (Rev 1.1)");
     check(0xd04190, "Raspberry Pi 500 (Rev 1.0)");
     check(0xe04190, "Raspberry Pi 500+ (Rev 1.0)");
     check(0xe04171, "Raspberry Pi 5 (Model B, Rev 1.1)");

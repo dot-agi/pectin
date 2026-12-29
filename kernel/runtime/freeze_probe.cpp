@@ -28,8 +28,13 @@ namespace pectin::freeze_probe {
 
 namespace {
 
-inline constexpr uint64_t kGicdPhys = 0x107fff9000ULL;
-inline constexpr uint64_t kGiccPhys = 0x107fffa000ULL;
+inline uint64_t gic_phys(bool cpu) noexcept {
+    uint64_t midr = 0;
+    __asm__ volatile("mrs %0, midr_el1" : "=r"(midr));
+    const bool pi4 = ((midr >> 4) & 0xfffu) == 0xd08u;
+    if (cpu) return pi4 ? 0xff842000ULL : 0x107fffa000ULL;
+    return pi4 ? 0xff841000ULL : 0x107fff9000ULL;
+}
 inline constexpr uint32_t kSleepMs = 100u;
 inline constexpr uint32_t kLateMs = 1000u;
 inline constexpr uint32_t kTimerOverdueUs = 20000u;
@@ -176,7 +181,7 @@ bool start() noexcept {
     uint32_t mode = 0;
     kpi_PE_parse_boot_argn("pi5_hb", &mode, sizeof(mode));
     if (mode == 0u) return false;
-    if (!g_gicd.map(kGicdPhys, 0x400u) || !g_gicc.map(kGiccPhys, 0x100u)) {
+    if (!g_gicd.map(gic_phys(false), 0x400u) || !g_gicc.map(gic_phys(true), 0x100u)) {
         klog("[pectin:heartbeat] GIC map failed -> freeze probe not started\n");
         return false;
     }

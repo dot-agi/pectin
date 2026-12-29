@@ -18,7 +18,7 @@
   <img src="assets/readme/overview.webp" alt="Pectin, macOS on a Raspberry Pi: Metal, dual display, Wi-Fi and Bluetooth, up to 120 fps, 40-pin GPIO header, easy to undo, open source">
 </picture>
 
-Pectin runs macOS directly on a Raspberry Pi 5, Compute Module 5 or Raspberry Pi 500+. No virtual machine. macOS runs from its own drive, so going back is as easy as unplugging it.
+Pectin runs macOS directly on a Raspberry Pi 5, Compute Module 5 or Raspberry Pi 500+. A Pi 4B bring-up target is in [docs/pi4b.md](docs/pi4b.md). No virtual machine. macOS runs from its own drive, so going back is as easy as unplugging it.
 
 Pectin is experimental. The results below cover **macOS 27.2.1 (26B131)**. [Get started](#getting-started) with a spare drive.
 
@@ -143,6 +143,7 @@ System Information on a Pi 5 with 8 GB:
 | **Raspberry Pi 5** | 8 GB | USB SSD or microSD card |
 | **Compute Module 5** on the CM5 IO Board | 4 GB | PCIe NVMe SSD or USB SSD¹ |
 | **Raspberry Pi 500+** | 16 GB | Internal NVMe SSD, SD card in a USB reader or USB SSD |
+| **Raspberry Pi 4 Model B** | untested | Bring-up only. See [docs/pi4b.md](docs/pi4b.md). Not a supported desktop. |
 
 See [USB startup limitations](docs/apple-usb.md#usb-startup) and the [hardware test results](docs/status.md).
 

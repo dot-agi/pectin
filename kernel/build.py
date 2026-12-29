@@ -10,7 +10,7 @@ import sys
 
 from interfaces.bindings import PROFILE as DRIVER_ABI, load_symbols
 from fileset import check_translation, map_instructions
-from image import DEVICE_TREES, output_file
+from image import DEVICE_TREES, PI4_FIRMWARE, output_file
 from translation import compatibility_26b131, el1
 import patch
 
@@ -62,7 +62,7 @@ def main():
     profile = json.loads((INPUT / "reference.json").read_text())
     if "pectin_pi5=1" not in profile["arguments"].split():
         raise ValueError("Board discovery requires pectin_pi5=1 in reference.json arguments")
-    for name in DEVICE_TREES:
+    for name in (*DEVICE_TREES, "start4.elf", "fixup4.dat"):
         path = FIRMWARE / name
         if not path.is_file() or not path.stat().st_size:
             raise ValueError(f"Missing device tree for universal boot: {path}")
@@ -107,6 +107,12 @@ def main():
     (BOOT / "overlays").mkdir(exist_ok=True)
     for name in DEVICE_TREES:
         shutil.copyfile(FIRMWARE / name, BOOT / name)
+    # Pi 4B firmware loads kernel8.img, not kernel_2712.img. Same image, both names.
+    shutil.copyfile(BOOT / "kernel_2712.img", BOOT / "kernel8.img")
+    for name in ("start4.elf", "fixup4.dat"):
+        shutil.copyfile(FIRMWARE / name, BOOT / name)
+    if not (BOOT / "kernel8.img").stat().st_size or "kernel8.img" not in PI4_FIRMWARE:
+        raise ValueError("Pi 4B kernel copy failed")
 
 
 if __name__ == "__main__":

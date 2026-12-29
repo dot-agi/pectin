@@ -22,7 +22,7 @@
 #include <stdint.h>
 
 #define ADDON_SLOT_MAGIC "PI5 ADDON SLOT 1" /* 16 bytes, no terminator; the digit is the version of all of this */
-#define ADDON_SLOT_BYTES 0x10000u
+#define ADDON_SLOT_BYTES 0xc000u
 
 struct addon_slot {
     char magic[16];

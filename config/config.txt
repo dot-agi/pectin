@@ -66,3 +66,10 @@ pciex1_reset=0
 # USB-C port | Network connection to a computer. See docs/usb-c.md.
 # Also needs dwc2 and g_ether after modules-load= in cmdline.txt. Comment this out to use the port for power only.
 dtoverlay=dwc2,dr_mode=peripheral
+
+# Raspberry Pi 4B. Firmware loads start4.elf, then kernel8.img.
+# The USB-C port is power only. UART logs use PL011 UART0 on GPIO14/15.
+[pi4]
+kernel=kernel8.img
+enable_uart=1
+dtoverlay=

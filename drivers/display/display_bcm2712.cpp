@@ -8,6 +8,7 @@
  */
 
 #include "display_bcm2712.hpp"
+#include "board.hpp"
 #include "addon_slot.h"
 #include "software_frame.hpp"
 #include "swap.hpp"
@@ -2974,6 +2975,11 @@ static bool boot_pair(const mbox::EdidTiming &first, bool copy_console) noexcept
 
 [[gnu::cold, clang::minsize]] bool register_display() noexcept {
     if (g_boot_fb) return true;
+    if (pectin::board::bcm2711()) {
+        // BLOCKED: Pi 4B scanout is HVS5 / HDMI, not the BCM2712 HVS6 path.
+        klog("[pectin:disp] BCM2711 HDMI KMS is not brought up; firmware framebuffer stays\n");
+        return false;
+    }
 
     IOService *resources = kpi_IOService_getResourceService();
     g_display_count = mbox::get_num_displays();

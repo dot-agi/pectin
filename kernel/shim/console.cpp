@@ -40,6 +40,7 @@ extern "C" pectin::console::Boot boot_console(const uint8_t *tree, uintptr_t lim
         // Pi firmware can expand serial0 to the selected PL011's device name.
         if (token(word,i-begin,"console=serial0,115200") ||
             (route==console::Route::debug && token(word,i-begin,"console=ttyAMA10,115200")) ||
+            (route==console::Route::debug && token(word,i-begin,"console=ttyAMA0,115200")) ||
             (route==console::Route::header && token(word,i-begin,"console=ttyAMA0,115200"))) serial=true;
         if (token(word,i-begin,"quiet")) quiet=true;
         if (token(word,i-begin,"-v")) text=true;

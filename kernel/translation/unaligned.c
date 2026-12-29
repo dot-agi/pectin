@@ -7,6 +7,8 @@
 uint32_t user_read(uint64_t address, uint64_t value[2], uint32_t pair);
 // old is compared and receives what was there.
 uint32_t user_swap(uint64_t address, uint64_t old[2], const uint64_t value[2], uint32_t pair);
+uint32_t user_swap_llsc(uint64_t address, uint64_t old[2], const uint64_t value[2], uint32_t pair);
+int cpu_lacks_lse(void);
 
 // XNU 26B131, see el1.py. xnu_user_abort resolves the fault and returns, or sends the signal and does not.
 int xnu_copyin(uint64_t user, void *kernel, uint64_t bytes);
@@ -123,7 +125,9 @@ static int do_atomic(const struct atomic_access *access, uint64_t operand, uint6
         // This CPU can read 16 bytes in one step only if it may also write them. In read-only memory, take
         // two equal reads. They miss a change that was undone in between.
         PAN(0);
-        const uint32_t failed = writable ? user_swap(base, now, value, pair) : user_read(base, now, pair);
+        const uint32_t failed = writable
+            ? (cpu_lacks_lse() ? user_swap_llsc(base, now, value, pair) : user_swap(base, now, value, pair))
+            : user_read(base, now, pair);
         PAN(1);
         if (failed) return 0;
         if (now[0] == before[0] && now[1] == before[1]) return 1;

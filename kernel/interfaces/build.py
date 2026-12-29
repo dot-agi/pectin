@@ -5,7 +5,8 @@ suite (`pi5_kext`) into macOS 27.2.1 `vma2_arm64_e.img`.
 Memory placement inside Apple's Xsan file system (acfs), which host_kext.py puts out of service:
   - RX (.text)          : 0xfffffe0009a50000 .. 0xfffffe0009ae1830 (582 KiB max, up to acfs's start function)
   - EL1 support         : 0xfffffe0009ae4000 .. 0xfffffe0009ae8000 ( 16 KiB, translation/el1.py)
-  - Add-on slot         : 0xfffffe0009ae8000 .. 0xfffffe0009af8000 ( 64 KiB, addon_slot.h)
+  - LSE emulator        : 0xfffffe0009ae8000 .. 0xfffffe0009aec000 ( 16 KiB, Cortex-A72)
+  - Add-on slot         : 0xfffffe0009aec000 .. 0xfffffe0009af8000 ( 48 KiB, addon_slot.h)
   - RO (.rodata)        : 0xfffffe0009af8000 .. 0xfffffe0009b20774 (161 KiB max, up to acfs's import stubs)
   - RW (.data + .bss)   : 0xfffffe000adfc000 .. 0xfffffe000ae0d404 ( 69 KiB max, acfs's zeroed data)
 
@@ -25,7 +26,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from kernel.interfaces import apple_usb, bindings, gen_pwrbtn_kpi, host_kext
-from kernel.translation.el1 import KEPT_SITES_VA, SHIM_REGION, SHIM_VA, VIRT_BASE, branch
+from kernel.translation.el1 import KEPT_SITES_VA, LSE_REGION, LSE_VA, SHIM_REGION, SHIM_VA, VIRT_BASE, branch
 
 # Page aligned, so that no section's alignment moves its start.
 KEXT_RX_VA = 0xfffffe0009a50000
@@ -40,8 +41,9 @@ VMM_HOOK_VA = 0xfffffe000a58961c
 VMM_HOOK_EXPECTED_INSN = 0xd503237f  # pacibsp at sysctl_hv_vmm_present
 
 # The add-on slot (addon_slot.h), empty as built, between the EL1 support and the constants.
-ADDON_SLOT_BYTES = 0x10000
-ADDON_SLOT_VA = SHIM_VA + SHIM_REGION
+ADDON_SLOT_BYTES = 0xc000  # one page after the shim holds the Cortex-A72 LSE emulator
+ADDON_SLOT_VA = SHIM_VA + SHIM_REGION + 0x4000
+assert LSE_VA == SHIM_VA + SHIM_REGION and ADDON_SLOT_VA == LSE_VA + LSE_REGION
 assert KEXT_RX_VA + KEXT_RX_MAX <= SHIM_VA and ADDON_SLOT_VA + ADDON_SLOT_BYTES == KEXT_RO_VA
 
 
@@ -509,6 +511,7 @@ SECTIONS {{
     if ro_bytes:
         kc[ro_off : ro_off + len(ro_bytes)] = ro_bytes
     slot_off = ADDON_SLOT_VA - VIRT_BASE
+    # The LSE page sits immediately before the slot. Leave it intact.
     kc[slot_off : slot_off + ADDON_SLOT_BYTES] = empty_addon_slot()
 
     rx_off = KEXT_RX_VA - VIRT_BASE

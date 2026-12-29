@@ -1,5 +1,6 @@
 #include "act_led.hpp"
 #include "aon_gpio.hpp"
+#include "board.hpp"
 #include "boot_device.hpp"
 #include "led_tree.hpp"
 
@@ -58,7 +59,8 @@ void heartbeat(void *) noexcept {
 
 bool start() noexcept {
     const auto &c = bootdev::activity_led();
-    if (!c.valid || !aon_gpio::init() || !bank.map(aon_gpio::kPhys, 0x40)) return false;
+    // Pi 4B ACT is a BCM2835 GPIO pin, not the BCM2712 always-on bank.
+    if (pectin::board::bcm2711() || !c.valid || !aon_gpio::init() || !bank.map(aon_gpio::kPhys, 0x40)) return false;
     mask = 1u << c.pin;
     active_low = c.active_low;
     // The firmware drives ACT while it boots. Leave a pin it gave up alone.

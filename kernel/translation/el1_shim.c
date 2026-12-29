@@ -12,6 +12,7 @@
 #include "x86_float.h"
 #include <stdint.h>
 #include "a76.h"
+#include "lse.h"
 
 /* XNU 26B131, see el1.py */
 uint64_t xnu_phystokv(uint64_t pa);
@@ -190,6 +191,12 @@ static int emulate_complex(arm_saved_state64_t *ss, uint32_t w) {
 __attribute__((section(".text.entry")))
 int pectin_arm64e_el1_shim(arm_saved_state64_t *ss, uint32_t esr) {
     (void)esr;
+    /* Kernel LSE on Cortex-A72 traps here with CPSR.M = EL1h. Emulate before
+     * the EL0-only path rejects the frame. */
+    if (ss->flavor == 0x15u && (ss->cpsr & 0xfu) == 5u && cpu_lacks_lse() && (ss->pc & 3ULL) == 0ULL) {
+        uint32_t w = *(volatile uint32_t *)ss->pc;
+        if (lse_instruction(w) && emulate_el1_lse(ss, w)) return SHIM_HANDLED;
+    }
     /* Only handle 64-bit EL0 (flavor == 0x15 / ARM_SAVED_STATE64 and CPSR.M[3:0] == 0) */
     if (ss->flavor != 0x15u) return 1;
     if ((ss->cpsr & 0xfu) != 0u) return 1;
@@ -221,6 +228,7 @@ int pectin_arm64e_el1_shim(arm_saved_state64_t *ss, uint32_t esr) {
     if (kva == 0ULL) return 1;
 
     uint32_t w = *(volatile uint32_t *)kva;
+    if (cpu_lacks_lse() && lse_instruction(w) && emulate_el0_lse(ss, w)) return SHIM_HANDLED;
     const uint32_t repl = a76_instruction(w, application);
 
     /* === TIER 1: 1-to-1 in-place rewrite of the entire 16 KiB code page === */

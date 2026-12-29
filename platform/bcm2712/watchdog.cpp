@@ -1,4 +1,5 @@
 #include "watchdog.hpp"
+#include "board.hpp"
 #include "vma2_kpi.hpp"
 #include "watchdog_service.hpp"
 
@@ -29,8 +30,12 @@ int64_t relay(bool enable) noexcept {
 }
 
 bool map_registers() noexcept {
-    return (dog.power().valid() || dog.power().map(kPowerPhys, 0x28u)) &&
-           (dog.timer().valid() || dog.timer().map(kTimerPhys, 0x1cu));
+    // BCM2711 keeps the same passworded power-manager layout at 0xfe100000
+    // and the system timer at 0xfe003000. Channel 3 is still GIC SPI 67.
+    const uint64_t power = board::bcm2711() ? 0xfe100000ULL : kPowerPhys;
+    const uint64_t timer = board::bcm2711() ? 0xfe003000ULL : kTimerPhys;
+    return (dog.power().valid() || dog.power().map(power, 0x28u)) &&
+           (dog.timer().valid() || dog.timer().map(timer, 0x1cu));
 }
 
 bool start_timer() noexcept {

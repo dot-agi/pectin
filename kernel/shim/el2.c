@@ -9,14 +9,23 @@
 #ifdef TARGET_PI5
 #define UART_BASE 0x1c00030000ULL
 #define UART10_BASE 0x107d001000ULL
+#define PI4_UART_BASE 0xfe201000ULL
+// Cortex-A72 is BCM2711 (Pi 4B). Cortex-A76 is BCM2712. Pick the map at runtime
+// so one EL2 stub boots both. Pi 4 cores are numbered in Aff0; Pi 5 in Aff1.
+static inline int el2_bcm2711(void) {
+    uint64_t midr = 0;
+    __asm__ volatile("mrs %0, midr_el1" : "=r"(midr));
+    return ((midr >> 4) & 0xfffu) == 0xd08u;
+}
 #ifndef GICD_BASE // tests/cpu/sleep.c runs this file on QEMU's virt machine
-#define GICD_BASE 0x107fff9000ULL
-#define GICC_BASE 0x107fffa000ULL
-#define POWER_BASE 0x107d200000ULL
-#define CORE_AFFINITY_SHIFT 8 // BCM2712 numbers cores in Aff1
+#define GICD_BASE (el2_bcm2711() ? 0xff841000ULL : 0x107fff9000ULL)
+#define GICC_BASE (el2_bcm2711() ? 0xff842000ULL : 0x107fffa000ULL)
+#define POWER_BASE (el2_bcm2711() ? 0xfe100000ULL : 0x107d200000ULL)
+#define CORE_AFFINITY_SHIFT (el2_bcm2711() ? 0 : 8)
 #endif
 #else
 #define UART_BASE 0x09000000ULL
+static inline int el2_bcm2711(void) { return 0; }
 #endif
 
 #define KERNEL_ENTRY_PA (0x43004000ULL + (0x09ed0480ULL - 0x07004000ULL))
@@ -606,7 +615,8 @@ void el2_secondary_main(uint64_t cpu_id) {
 
 void el2_main(uintptr_t port) {
 #ifdef TARGET_PI5
-    if (port == UART_BASE || port == UART10_BASE) console_base = port;
+    if (port == UART_BASE || port == UART10_BASE || (el2_bcm2711() && port == PI4_UART_BASE))
+        console_base = port;
     verbose_uart = console_base && el2_cmdline_has(" serial=3");
 #else
     (void)port;
@@ -617,7 +627,8 @@ void el2_main(uintptr_t port) {
     }
 
     uart_puts("\n============================================================\n");
-    uart_puts("[pectin:el2] Cortex-A76 initialization\n");
+    uart_puts(el2_bcm2711() ? "[pectin:el2] Cortex-A72 initialization\n"
+                            : "[pectin:el2] Cortex-A76 initialization\n");
     uart_puts("[pectin:el2] Target: Apple macOS 27.2.1 (26B131) vma2\n");
 
     uint64_t midr = 0, mmfr0 = 0, cntfrq = 0;

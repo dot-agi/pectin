@@ -189,6 +189,9 @@ bool format_product_name(uint32_t rev, char *out, uint32_t cap) noexcept {
     out[0] = '\0';
 
     switch (type) {
+        case 0x11u:
+            append_cstr(out, cap, pos, "Raspberry Pi 4 Model B (Rev 1.");
+            break;
         case 0x17u:
             append_cstr(out, cap, pos, "Raspberry Pi 5 (Model B, Rev 1.");
             break;
@@ -268,6 +271,10 @@ bool decode_chip_revision(uint32_t product_id, uint32_t &revision) noexcept {
 
 void publish_chip_revision(const IORegistryPlane *dt_plane) noexcept {
     MmioRegion reg{};
+    // BCM2711 has no BCM2712 product-id register at 0x1001504004.
+    uint64_t midr = 0;
+    __asm__ volatile("mrs %0, midr_el1" : "=r"(midr));
+    if (((midr >> 4) & 0xfffu) == 0xd08u) return;
     if (!dt_plane || !reg.map(kProductIdPhys, sizeof(uint32_t))) return;
     const uint32_t id = reg.rd32(0u);
     uint32_t revision = 0u;

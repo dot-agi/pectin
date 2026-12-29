@@ -1,6 +1,7 @@
 /* BCM2712 VideoCore Property Mailbox implementation. */
 
 #include "vc_mailbox.hpp"
+#include "board.hpp"
 #include "sink_caps.hpp"
 #include "detailed_timing.hpp"
 #include "edid_extension.hpp"
@@ -25,7 +26,13 @@ namespace {
 /* Verified BCM2712 physical addresses (bcm2712-rpi-5-b.dtb).
  * Low-RAM DMA arena at 0x06000000 is clear of EEPROM image (<0x05000000),
  * optional initramfs (0x08000000), and XNU RAM (0x40000000+). */
-inline constexpr uint64_t kVcMboxPhys  = 0x107c013880ULL;
+inline uint64_t vc_mbox_phys() noexcept {
+    return pectin::board::bcm2711() ? 0xfe00b880ULL : 0x107c013880ULL;
+}
+inline uint32_t mbox_bus(uint64_t physical) noexcept {
+    // BCM2711 VideoCore sees the first gigabyte through the 0xc0000000 alias.
+    return static_cast<uint32_t>(pectin::board::bcm2711() ? pectin::board::bcm2711_dma(physical) : physical);
+}
 inline constexpr uint64_t kMboxDmaPhys = 0x06000000ULL;
 inline constexpr uint32_t kMboxDmaBytes = 0x1000u;   /* mapped DMA arena; bounds one property call */
 
@@ -216,7 +223,7 @@ bool call_property_locked(uint32_t *words, uint32_t count) noexcept {
         return false;
     }
 
-    const uint32_t msg = (static_cast<uint32_t>(kMboxDmaPhys) & ~0xfu) | kPropChannel;
+    const uint32_t msg = (mbox_bus(kMboxDmaPhys) & ~0xfu) | kPropChannel;
     g.reg.wr32(kMboxRegWrite, msg);
 
     ok = false;
@@ -454,7 +461,7 @@ bool prepare() noexcept {
     if (g.ready) return true;
     g.lock = kpi_IOLockAlloc();
     if (!g.lock) return false;
-    if (!g.reg.map(kVcMboxPhys, 0x1000u) || !g.dma.map(kMboxDmaPhys, 0x1000u)) {
+    if (!g.reg.map(vc_mbox_phys(), 0x1000u) || !g.dma.map(kMboxDmaPhys, 0x1000u)) {
         klog("[pectin:mailbox] failed to map VideoCore mailbox MMIO/DMA\n");
         kpi_IOLockFree(g.lock);
         g.lock = nullptr;
@@ -506,7 +513,7 @@ bool init() noexcept {
          boot.arm / 1000000u, boot.v3d / 1000000u);
     kpi_IOCreateThread(thermal_limit_thread, nullptr);
     g.initialized = true;
-    (void)g.avs_tmon.map(0x107d542000ULL, 0x300u);
+    if (!pectin::board::bcm2711()) (void)g.avs_tmon.map(0x107d542000ULL, 0x300u);
     cpu_dvfs_start();
     klog("[pectin:mailbox] Mailbox ready!\n");
     return true;

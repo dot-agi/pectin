@@ -29,9 +29,10 @@ class Tests(unittest.TestCase):
         boot = root / "BOOT"
         (boot / "overlays").mkdir(parents=True)
         (boot / "config.txt").write_bytes((prepare.ROOT / "config/config.txt").read_bytes())
-        for name in ("armstub8-2712.bin", "bcm2712-rpi-500.dtb", "bcm2712-rpi-5-b.dtb",
+        for name in ("armstub8-2712.bin", "kernel_2712.img", "kernel8.img", "start4.elf", "fixup4.dat",
+                     "bcm2712-rpi-500.dtb", "bcm2712-rpi-5-b.dtb",
                      "bcm2712d0-rpi-5-b.dtb", "bcm2712-rpi-cm5-cm5io.dtb", "bcm2712-rpi-cm5l-cm5io.dtb",
-                     "overlays/bcm2712d0.dtbo", "overlays/dwc2.dtbo"):
+                     "bcm2711-rpi-4-b.dtb", "overlays/bcm2712d0.dtbo", "overlays/dwc2.dtbo"):
             (boot / name).write_bytes(b"fixture")
         return boot
 
@@ -315,7 +316,7 @@ class Tests(unittest.TestCase):
 
     def test_universal_boot_settings(self):
         profile = (prepare.ROOT / "config/config.txt").read_text().splitlines()
-        boards = ("[board-type=0x17]", "[pi500]", "[cm5]")
+        boards = ("[board-type=0x17]", "[pi500]", "[cm5]", "[pi4]")
         common = ["kernel=kernel_2712.img", "kernel_address=0x80000", "uart_2ndstage=0",
                   "framebuffer_depth=32", "framebuffer_ignore_alpha=1",
                   "pciex4_reset=0", "dtparam=pciex1", "pciex1_reset=0",
@@ -332,6 +333,14 @@ class Tests(unittest.TestCase):
                 expected = common.copy()
                 if board == "[board-type=0x17]":
                     expected.extend(["dtparam=uart0=on", "dtparam=i2c_arm=on", "dtparam=spi=on"])
+                if board == "[pi4]":
+                    expected = [line if line != "kernel=kernel_2712.img" else "kernel=kernel8.img" for line in expected]
+                    expected = [line for line in expected if line != "dtoverlay=dwc2,dr_mode=peripheral"]
+                    expected.extend(["enable_uart=1", "dtoverlay="])
+                if board == "[pi4]":
+                    # [pi4] follows the shared [all] block, so its kernel and overlay win.
+                    settings = [line for line in settings
+                                if line not in ("kernel=kernel_2712.img", "dtoverlay=dwc2,dr_mode=peripheral")]
                 self.assertCountEqual(settings, expected)
 
     def test_reject_old_or_disk_specific_runtime(self):

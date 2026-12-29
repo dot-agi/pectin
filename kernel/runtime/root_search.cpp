@@ -28,6 +28,7 @@
 #include "v3d71_hw.hpp"
 #include "vc_mailbox.hpp"
 #include "vma2_kpi.hpp"
+#include "board.hpp"
 #include "watchdog.hpp"
 #include "wifi_cyw43455.hpp"
 
@@ -91,7 +92,10 @@ void load_host_kext() {
 void unblock_matching() {
     bootdev::init(); // Firmware supplies the MAC on older Pi 5 and CM5 boards.
     header::prepare();
-    rp1::initialize();
+    if (board::bcm2711())
+        klog("[pectin:platform] BCM2711 has no RP1; VL805 USB and GENET stay offline\n");
+    else
+        rp1::initialize();
     eth::prepare_boot_mac();
     if (!eth::register_timesync_stub())
         klog("[pectin:platform] en0 unavailable for early clock discovery\n");
@@ -108,10 +112,11 @@ void discover_board() {
     nvstore::init();
     // Before the SD driver, which shares the LED's GPIO bank.
     if (!led::start()) klog("[pectin:led] ACT LED left as the firmware set it\n");
-    rtc::register_rtc();
+    if (!board::bcm2711()) rtc::register_rtc();
     nvram::register_controller();
     sdhci::register_service();
-    nvme::register_nvme();
+    if (!board::bcm2711()) nvme::register_nvme();
+    else klog("[pectin:nvme] BCM2711 PCIe host is not brought up\n");
     start_addon();
 }
 
@@ -119,12 +124,19 @@ void connect_peripherals() {
     klog("[pectin:platform] attaching display and peripherals\n");
     if (v3d::init()) v3d_svc::register_service();
     display::register_display();
-    header::start();
-    eth::register_ethernet();
-    fan::init();
-    // Complete the WLAN probe before Bluetooth takes over the shared GPIO words.
-    wifi::probe();
-    bt::register_bluetooth();
+    if (board::bcm2711()) {
+        klog("[pectin:platform] BCM2711 header, RP1 Ethernet, fan, Wi-Fi and Bluetooth skipped\n");
+        // GENET at 0xfd580000 can publish the board MAC already cached above.
+        // BLOCKED: packet TX/RX on GENET is not implemented.
+        eth::prepare_boot_mac();
+    } else {
+        header::start();
+        eth::register_ethernet();
+        fan::init();
+        // Complete the WLAN probe before Bluetooth takes over the shared GPIO words.
+        wifi::probe();
+        bt::register_bluetooth();
+    }
 }
 
 // The serial BSD startup path can retry root selection. Consume the one
@@ -147,9 +159,13 @@ void report_media(const char *name, bool selected) {
 
 void finish_search(bool selected) {
     if (selected) {
-        rtc::resume_start();
-        pwrbtn::start();
-        smc::start();
+        if (!board::bcm2711()) {
+            rtc::resume_start();
+            pwrbtn::start();
+            smc::start();
+        } else {
+            klog("[pectin:platform] BCM2711 has no Pi 5 RTC, power button or SMC\n");
+        }
         // Not earlier, unless config.txt asks for it: a freeze during startup would restart the Pi
         // forever instead of showing where it stopped.
         watchdog::start();
@@ -161,8 +177,8 @@ void finish_search(bool selected) {
 
     panic_log::publish();
     dummy_audio::register_device();
-    hdmi_audio::register_device();
-    cam::init();
+    if (!board::bcm2711()) hdmi_audio::register_device();
+    if (!board::bcm2711()) cam::init();
     usb::port::start();
     supply::publish();
 }

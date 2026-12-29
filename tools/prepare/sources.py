@@ -62,7 +62,10 @@ def runtime(inputs, *, intel):
         "bcm2712-rpi-cm5-cm5io.dtb": "a60798b1cbf0ba8ef206d499f10eacb004b63e9f5f181a64681349dd1e36ce83",
         "bcm2712-rpi-cm5l-cm5io.dtb": "ff79a7889a5ede71d177e09caa0b5a0665dfc552eed83a3e93fec179f398874c",
         "overlays/bcm2712d0.dtbo": "b73210c9256ff4b4963365f9acc49c0f7449f17eeddf21355e23dd011da899ec",
-        "overlays/dwc2.dtbo": "3e6f8e33e5749bcb2a5c7808b48123e65e88fc465d64ec16b74d50ffe5037e34"
+        "overlays/dwc2.dtbo": "3e6f8e33e5749bcb2a5c7808b48123e65e88fc465d64ec16b74d50ffe5037e34",
+        "bcm2711-rpi-4-b.dtb": "9b572c00662cd3acab6a2b1ae5187bfb30faa78c3d3f0ded17e6910a5541d8fb",
+        "start4.elf": "b9c512d0dd89c294a019e648ae9d6c7651177de151e0a72be5ffb157a6cbdcd7",
+        "fixup4.dat": "c7ef88436750a443456256b3565341032969dfc985e141def01c87db3821beea",
     }.items():
         fetch(fw / name, TREES + name, sha)
     fetch(fw / "brcmfmac43455-sdio.bin", RADIO + "cypress/cyfmac43455-sdio-standard.bin",

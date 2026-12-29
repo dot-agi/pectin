@@ -16,6 +16,14 @@ DEVICE_TREES = (
     "bcm2712-rpi-cm5l-cm5io.dtb",
     "overlays/bcm2712d0.dtbo",
     "overlays/dwc2.dtbo",
+    "bcm2711-rpi-4-b.dtb",
+)
+
+# Pi 4B EEPROM loads these from BOOT. They are Raspberry Pi firmware, not Apple images.
+PI4_FIRMWARE = (
+    "start4.elf",
+    "fixup4.dat",
+    "kernel8.img",
 )
 
 
@@ -25,7 +33,7 @@ def verify_boot_files(boot):
         raise ValueError("A universal runtime must not select a particular disk")
     if (boot / "config.txt").read_bytes() != (Path(__file__).resolve().parents[1] / "config/config.txt").read_bytes():
         raise ValueError("Unexpected boot configuration. Rebuild the runtime")
-    for name in ("armstub8-2712.bin", *DEVICE_TREES):
+    for name in ("armstub8-2712.bin", "kernel_2712.img", *DEVICE_TREES, *PI4_FIRMWARE):
         path = boot / name
         if not path.is_file() or not path.stat().st_size:
             raise ValueError(f"Missing boot component {name}")

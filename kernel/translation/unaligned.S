@@ -33,6 +33,37 @@ user_swap:
 5:  mov     w0, #0
     ldp     x29, x30, [sp], #16
     ret
+
+// Cortex-A72 has no CAS. Compare the exclusive pair in software.
+.global user_swap_llsc
+user_swap_llsc:
+    stp     x29, x30, [sp, #-16]!
+    mov     x29, sp
+    ldp     x4, x5, [x1]
+    ldp     x6, x7, [x2]
+    cbz     w3, 6f
+    ldaxp   x8, x9, [x0]
+    cmp     x8, x4
+    ccmp    x9, x5, #0, eq
+    b.ne    8f
+    stlxp   w10, x6, x7, [x0]
+    cbnz    w10, 8f
+    b       7f
+6:  ldaxr   x8, [x0]
+    cmp     x8, x4
+    b.ne    8f
+    stlxr   w10, x6, [x0]
+    cbnz    w10, 8f
+    mov     x9, #0
+7:  stp     x8, x9, [x1]
+    mov     w0, #0
+    ldp     x29, x30, [sp], #16
+    ret
+8:  clrex
+    stp     x8, x9, [x1]
+    mov     w0, #0
+    ldp     x29, x30, [sp], #16
+    ret
 user_access_end:
 
 // XNU panics on fault codes above 0x30 without looking at its table. user_swap can get 0x35, if the page

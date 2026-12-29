@@ -12,6 +12,8 @@ struct Boot {
 static_assert(sizeof(Boot) == 16);
 constexpr char debugNode[] = "/soc@107c000000/serial@7d001000";
 constexpr char headerNode[] = "/axi/pcie@1000120000/rp1/serial@30000";
+// Pi 4B firmware device tree. Bus address 0x7e201000 is ARM physical 0xfe201000.
+constexpr char pi4Node[] = "/soc/serial@7e201000";
 
 // The Raspberry Pi uart0_console parameter retargets the console alias.
 // An enabled UART, by itself, is not a request for log output.
@@ -31,12 +33,15 @@ inline Route select(firmware::Tree t) {
         if (name[0]=='/') {
             if (text({reinterpret_cast<const uint8_t *>(name),n+1},debugNode)) dest=t.get("/aliases","uart10");
             else if (text({reinterpret_cast<const uint8_t *>(name),n+1},headerNode)) dest=t.get("/aliases","uart0");
+            else if (text({reinterpret_cast<const uint8_t *>(name),n+1},pi4Node)) dest=t.get("/aliases","uart0");
         } else if (n) dest=t.get("/aliases",name);
     }
     if (text(dest,headerNode) && t.enabled(headerNode) &&
         cells(t.get(headerNode,"reg"),{0xc0u,0x40030000u,0u,0x100u})) return Route::header;
     if (text(dest,debugNode) && t.enabled(debugNode) &&
         cells(t.get(debugNode,"reg"),{0x7d001000u,0x200u})) return Route::debug;
+    if (text(dest,pi4Node) && t.enabled(pi4Node) &&
+        cells(t.get(pi4Node,"reg"),{0x7e201000u,0x200u})) return Route::debug;
     return Route::silent;
 }
 }

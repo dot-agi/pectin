@@ -1,6 +1,7 @@
 /* Broadcom VideoCore VII (V3D 7.1.7) hardware driver implementation. */
 
 #include "v3d71_hw.hpp"
+#include "board.hpp"
 #include "diagnostics.hpp"
 #include "display_mapping.hpp"
 #include "conversion.hpp"
@@ -1177,6 +1178,11 @@ bool submit_cl_locked(const ClJobReq &req, uint64_t *elapsed_us) noexcept {
 
 bool init() noexcept {
     if (g.online) return true;
+    if (pectin::board::bcm2711()) {
+        // BLOCKED: Pi 4B has VideoCore VI / V3D 4.2 at 0xfec00000. This driver speaks V3D 7.1.
+        klog("[pectin:v3d] BCM2711 V3D 4.2 is not brought up; firmware framebuffer stays\n");
+        return false;
+    }
 
     g.lock = kpi_IOLockAlloc();
     g.hw_lock = kpi_IOLockAlloc();
